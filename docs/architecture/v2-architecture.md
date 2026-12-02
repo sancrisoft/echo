@@ -602,7 +602,7 @@ Adopted in ADR-004.
   on 26.6 only, since development happens on 27, and only when no open pull
   request is stacked on its branch: the top of a stack covers every layer
   below it. It builds the packages once, shared (`make test-packages-shared`).
-  Pushes to `main` and `v2`, and a manual run, build on both toolchains with
+  Pushes to `main`, and a manual run, build on both toolchains with
   each package on its own (`make test-packages`), which is what proves each
   package's declared dependencies. Release
   and installer workflows are unchanged: the app target is still named `Echo`,
