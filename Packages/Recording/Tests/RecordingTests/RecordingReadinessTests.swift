@@ -10,6 +10,7 @@
 //
 
 import Audio
+import EchoCore
 import Foundation
 import Synchronization
 import Testing
@@ -136,5 +137,123 @@ struct RecordingReadinessTests {
         ] as [(RecordingReadiness, String?)])
     func whyInWords(readiness: RecordingReadiness, expected: String?) {
         #expect(readiness.waitingFor == expected)
+    }
+
+    // MARK: - Recording while the model is fetched (2026-12-02)
+
+    /// Holds a download until the test opens it, without a clock: what lets a
+    /// test act while the model is still on its way.
+    final class DownloadGate: Sendable {
+        private let state = Mutex<(isOpen: Bool, waiters: [CheckedContinuation<Void, Never>])>((false, []))
+
+        func wait() async {
+            await withCheckedContinuation { continuation in
+                let open = state.withLock { state -> Bool in
+                    if state.isOpen { return true }
+                    state.waiters.append(continuation)
+                    return false
+                }
+                if open { continuation.resume() }
+            }
+        }
+
+        func open() {
+            let waiting = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+                state.isOpen = true
+                defer { state.waiters = [] }
+                return state.waiters
+            }
+            for continuation in waiting { continuation.resume() }
+        }
+    }
+
+    /// A model with nothing on disk whose download waits for `gate`.
+    private func modelFetchedThrough(_ gate: DownloadGate) -> ParakeetModel {
+        let disk = Disk()
+        return ParakeetModel(
+            modelsRoot: FileManager.default.temporaryDirectory.appending(path: "never-written-\(UUID().uuidString)"),
+            modelsPresent: { disk.holdsModel.withLock { $0 } },
+            downloader: { _ in
+                await gate.wait()
+                disk.holdsModel.withLock { $0 = true }
+            })
+    }
+
+    @Test func aMacThatHasTranscribedBeforeRecordsWhileTheModelIsFetched() async throws {
+        let gate = DownloadGate()
+        let final = [TranscriptSegment(channel: .microphone, speaker: .me, text: "after", start: 0, end: 1)]
+        let pass = ScriptedPass([.modelUnavailable, .segments(final)])
+        try await withSession(pass: pass, transcriptionModel: modelFetchedThrough(gate)) { harness in
+            pass.releaseAll()
+            harness.settings.setAutoGenerateSummaries(enabled: false)
+            let earlier = try await plantTranscribedMeeting(in: harness, minutesAgo: 60, text: "before")
+
+            // The launch: the old model is gone and the new one is on its way.
+            let launch = Task { await harness.session.prepareModels() }
+            await waitUntil("the fetch to be under way") {
+                if case .fetchingReplacement = harness.session.readiness { return true }
+                return false
+            }
+            #expect(harness.session.readiness.waitingFor == nil)
+            #expect(harness.session.readiness.allowsRecording)
+
+            // Recording starts anyway, and its pass waits for the model.
+            #expect(await harness.session.start() == nil)
+            try await harness.captureAudibleAudio()
+            await harness.session.stop()
+            await waitUntil("the stop pass to find no model") { pass.calls == 1 }
+            await settle()
+            let meeting = try #require(harness.library.metas.first { $0.id != earlier })
+            #expect(harness.library.meta(for: meeting.id)?.transcriptProvenance == nil)
+            #expect(harness.session.terminalFailureMeetingIDs.isEmpty)
+            #expect(await harness.store.isPendingFinalization(meeting.id))
+
+            // The model lands, and the meeting is transcribed without a Retry.
+            gate.open()
+            await waitUntil("the parked meeting to be transcribed") {
+                harness.library.meta(for: meeting.id)?.transcriptProvenance?.source == .finalPass
+            }
+            #expect(pass.calls == 2)
+            await launch.value
+        }
+    }
+
+    @Test func aFirstInstallStillWaitsForTheModel() async throws {
+        let gate = DownloadGate()
+        try await withSession(transcriptionModel: modelFetchedThrough(gate)) { harness in
+            let launch = Task { await harness.session.prepareModels() }
+            await waitUntil("the fetch to be under way") {
+                if case .downloading = harness.session.readiness { return true }
+                return false
+            }
+            guard case .transcriptionModelNotReady(.downloading) = await harness.session.start() else {
+                Issue.record("a first install started recording before the model was on disk")
+                return
+            }
+            #expect(harness.rig.microphones.isEmpty)
+            gate.open()
+            await launch.value
+        }
+    }
+
+    @Test(
+        "on a Mac that has transcribed before, a fetch does not hold recording back",
+        arguments: [
+            (ParakeetModelState.absent, RecordingReadiness.fetchingReplacement(nil)),
+            (.downloading(0.41), .fetchingReplacement(0.41)),
+            (.failed("no network"), .downloadFailed("no network")),
+            (.ready, .ready),
+        ])
+    func statesMapForAReturningMac(state: ParakeetModelState, expected: RecordingReadiness) {
+        let readiness = RecordingReadiness(state, hasTranscribedBefore: true)
+        #expect(readiness == expected)
+        #expect(readiness.allowsRecording == (readiness.waitingFor == nil))
+    }
+
+    @Test func aReplacementFetchStillReportsItsProgress() {
+        #expect(RecordingReadiness.fetchingReplacement(0.414).downloadPercent == 41)
+        #expect(RecordingReadiness.fetchingReplacement(nil).downloadPercent == nil)
+        #expect(!RecordingReadiness.fetchingReplacement(0.5).isReady)
+        #expect(!RecordingReadiness.downloading(0.5).allowsRecording)
     }
 }

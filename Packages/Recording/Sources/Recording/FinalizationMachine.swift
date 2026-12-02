@@ -13,6 +13,14 @@
 //  recording runs or while a summary streams, and a meeting's retries are
 //  bounded within a run and reopened only by the user.
 //
+//  One addition since the port (December 2026): a pass that finds no
+//  transcription model on disk is parked, not failed, until the model is
+//  ready. An update that changes the model deletes the old one at launch and
+//  fetches the new one, and a meeting left pending across that update used to
+//  burn both attempts in seconds and converge as failed — a failure that
+//  outlives the run and only a manual Retry undoes — when all it lacked was a
+//  download already under way.
+//
 //  Nothing here is persisted. The retained audio on disk is the checkpoint,
 //  so a relaunch counts attempts fresh and the in-memory terminal set dies
 //  with the process — deliberately, because a persisted counter would make a
@@ -35,6 +43,15 @@ public struct FinalizationMachine: Sendable {
         /// `shouldYield` stopped the pass between decode windows (a recording
         /// started). A deferral — consumes no attempt.
         case preempted
+        /// The transcription model is not on disk. Until it has been ready
+        /// this run, a deferral that consumes no attempt — and, unlike a
+        /// preemption, nothing would ever re-open the gate on its own, so
+        /// the meeting is parked in `awaitingModel` until
+        /// `transcriptionModelReady`. Once the model has been ready this run,
+        /// its absence is a failure like any other, counted and bounded: a
+        /// model deleted from under a running app must never turn parking
+        /// into an automatic loop.
+        case modelUnavailable
     }
 
     public enum Event: Equatable, Sendable {
@@ -54,6 +71,10 @@ public struct FinalizationMachine: Sendable {
         case recordingStopped
         /// The post-stop pipeline finished (summary done or abandoned).
         case pipelineFinished
+        /// The transcription model's files are on disk and verified. Re-admits
+        /// every parked meeting at the front of the queue, in the order they
+        /// parked in, which is the order they were running in.
+        case transcriptionModelReady
         /// Summary work wants to run. Granted only while no pass decodes;
         /// while requested or granted, no new pass starts.
         case summaryRequested
@@ -99,6 +120,13 @@ public struct FinalizationMachine: Sendable {
     /// Meetings whose finalization converged terminally this run — never
     /// re-admitted within the run (in-memory only; nothing is persisted).
     public private(set) var terminalMeetingIDs: Set<UUID> = []
+    /// Meetings whose pass found no transcription model, waiting for
+    /// `transcriptionModelReady`. Not queued and not running, so they are not
+    /// `isBusy` either: a model fetch that deferred on them would wait for
+    /// itself.
+    public private(set) var awaitingModel: [UUID] = []
+    /// Whether the transcription model has been ready at any point this run.
+    public private(set) var isTranscriptionModelReady = false
 
     /// A pass is running or pending — the driver's "not idle" signal (defers
     /// the optional model download; surfaces the finalizing UI).
@@ -111,7 +139,7 @@ public struct FinalizationMachine: Sendable {
         switch event {
         case .passRequested(let id):
             guard runningMeetingID != id, !queue.contains(id),
-                !terminalMeetingIDs.contains(id)
+                !terminalMeetingIDs.contains(id), !awaitingModel.contains(id)
             else { return [] }
             queue.append(id)
             return maybeStartPass()
@@ -132,13 +160,11 @@ public struct FinalizationMachine: Sendable {
             case .success:
                 failedAttempts[id] = nil
             case .failure:
-                failedAttempts[id] = runningAttempt
-                if runningAttempt >= Self.maxAttemptsPerRun {
-                    terminalMeetingIDs.insert(id)
-                    actions.append(.converge(meetingID: id))
-                } else {
-                    queue.insert(id, at: 0)
-                }
+                actions += recordFailure(of: id)
+            case .modelUnavailable where isTranscriptionModelReady:
+                actions += recordFailure(of: id)
+            case .modelUnavailable:
+                awaitingModel.append(id)
             case .preempted:
                 // A deferral, not an attempt: back to the front it came from,
                 // so newest-first order is preserved and the retained audio
@@ -175,18 +201,41 @@ public struct FinalizationMachine: Sendable {
             summaryActive = max(0, summaryActive - 1)
             return maybeStartPass()
 
+        case .transcriptionModelReady:
+            isTranscriptionModelReady = true
+            guard !awaitingModel.isEmpty else { return maybeStartPass() }
+            queue.removeAll { awaitingModel.contains($0) }
+            queue.insert(contentsOf: awaitingModel, at: 0)
+            awaitingModel = []
+            return maybeStartPass()
+
         case .manualRetryRequested(let id):
             // Fresh cycle: forget the terminal exclusion and the exhausted
             // attempt budget — only the user re-opens a converged meeting, so
             // this can never become an automatic loop.
             terminalMeetingIDs.remove(id)
             failedAttempts[id] = nil
+            // A parked meeting is the user's to ask for again: if the model is
+            // still missing it simply parks once more, at the user's pace.
+            awaitingModel.removeAll { $0 == id }
             // Already decoding: the running attempt IS the retry.
             guard runningMeetingID != id else { return [] }
             queue.removeAll { $0 == id }
             queue.insert(id, at: 0)
             return maybeStartPass()
         }
+    }
+
+    /// One failed attempt: re-queued at the front while the run's budget
+    /// lasts, converged terminally once it is spent.
+    private mutating func recordFailure(of id: UUID) -> [Action] {
+        failedAttempts[id] = runningAttempt
+        guard runningAttempt >= Self.maxAttemptsPerRun else {
+            queue.insert(id, at: 0)
+            return []
+        }
+        terminalMeetingIDs.insert(id)
+        return [.converge(meetingID: id)]
     }
 
     /// Grants every waiting summary request the moment no pass is decoding.

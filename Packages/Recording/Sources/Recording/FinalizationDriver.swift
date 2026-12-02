@@ -35,6 +35,9 @@ final class FinalizationDriver {
         case replaced([TranscriptSegment])
         case failed
         case preempted
+        /// The transcription model was not on disk; the machine decides
+        /// whether that parks the meeting or counts as a failure.
+        case modelUnavailable
     }
 
     /// What the stop path learns about the meeting it just persisted.
@@ -149,6 +152,15 @@ final class FinalizationDriver {
     /// The post-stop pipeline (pass, then summary) is done or abandoned.
     func notePostStopWorkFinished() {
         run(machine.handle(.pipelineFinished))
+    }
+
+    // MARK: - The transcription model
+
+    /// The transcription model is on disk and verified: every meeting parked
+    /// for it goes back to the front of the queue. Idempotent — the session
+    /// says it on every ready state it hears.
+    func noteTranscriptionModelReady() {
+        run(machine.handle(.transcriptionModelReady))
     }
 
     // MARK: - Requests
@@ -283,6 +295,7 @@ final class FinalizationDriver {
         case .replaced: conclusion = .success
         case .failed: conclusion = .failure
         case .preempted: conclusion = .preempted
+        case .modelUnavailable: conclusion = .modelUnavailable
         }
         let actions = machine.handle(.passConcluded(conclusion))
         // Resolved before the actions run, so a stop awaiter learns its
@@ -311,7 +324,12 @@ final class FinalizationDriver {
             outcome = .replaced(segments)
         case .preempted:
             outcome = .deferred
-        case .failed:
+        case .modelUnavailable where machine.awaitingModel.contains(meetingID):
+            // Parked until the model lands, which can take minutes: the
+            // pipeline closes now, and the pass that runs once it is ready is
+            // a background one whose summary is the backfill's job.
+            outcome = .deferred
+        case .failed, .modelUnavailable:
             if machine.terminalMeetingIDs.contains(meetingID) {
                 outcome = .failed
             } else if machine.runningMeetingID == meetingID {

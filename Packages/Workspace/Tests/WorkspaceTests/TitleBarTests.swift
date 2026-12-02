@@ -39,6 +39,12 @@ struct TitleBarTests {
         #expect(TitleBarState.resolve(phase: .idle, readiness: readiness) == .waiting(reason))
     }
 
+    @Test("a fetch on a Mac that has transcribed before does not hold New recording back")
+    func aReplacementFetchOffersNewRecording() {
+        #expect(TitleBarState.resolve(phase: .idle, readiness: .fetchingReplacement(nil)) == .newRecording)
+        #expect(TitleBarState.resolve(phase: .idle, readiness: .fetchingReplacement(0.4)) == .newRecording)
+    }
+
     @Test("the work after a stop never holds New recording back")
     func postStopWorkDoesNotBlock() {
         let meeting = UUID()

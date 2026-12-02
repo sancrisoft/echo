@@ -93,11 +93,14 @@ struct ModelRow: Equatable, Identifiable {
             ["Transcribes each meeting after it ends", OnDeviceModel.transcription.attribution]
             .compactMap { $0 }
             .joined(separator: " · ")
+        // A fetch that recording no longer waits for (a Mac that has
+        // transcribed before) is still the same fetch here: the row says where
+        // it is, and only the reason beside Record goes away.
         switch readiness {
-        case .waitingToDownload:
+        case .waitingToDownload, .fetchingReplacement(nil):
             return ModelRow(
                 model: .transcription, detail: purpose, status: .words(waitingWords), action: nil, isFailure: false)
-        case .downloading:
+        case .downloading, .fetchingReplacement(.some):
             return ModelRow(
                 model: .transcription, detail: purpose, status: .progress(percent: readiness.downloadPercent ?? 0),
                 action: nil, isFailure: false)

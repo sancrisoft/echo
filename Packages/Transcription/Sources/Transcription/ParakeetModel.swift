@@ -100,8 +100,10 @@ public actor ParakeetModel {
     /// CC-BY-4.0 requires attribution wherever the model is named: Moondream
     /// for Ultra, and NVIDIA for the v3 checkpoint it was post-trained from.
     /// Short enough that the models panel keeps it on one line beside the
-    /// purpose; the full lineage is in THIRD_PARTY_NOTICES.md.
-    public static let attribution = "Parakeet Ultra © Moondream and NVIDIA, CC-BY-4.0"
+    /// purpose; the full lineage is in THIRD_PARTY_NOTICES.md. The licence is
+    /// named as Creative Commons writes it, with no-break spaces, so a row
+    /// narrowed by a progress bar wraps before it rather than inside it.
+    public static let attribution = "Parakeet Ultra © Moondream and NVIDIA, CC\u{00A0}BY\u{00A0}4.0"
 
     static let version: AsrModelVersion = .ultra
     /// Ultra ships one int8 encoder and no precision variants; FluidAudio
