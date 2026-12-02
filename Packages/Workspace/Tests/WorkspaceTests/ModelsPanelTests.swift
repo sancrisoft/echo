@@ -36,6 +36,9 @@ struct ModelsPanelTests {
         arguments: [
             (RecordingReadiness.waitingToDownload, ModelRow.Status.words("Waiting to download"), ModelRow.Action?.none),
             (.downloading(0.414), .progress(percent: 41), nil),
+            // A fetch recording no longer waits for is drawn as the same fetch.
+            (.fetchingReplacement(nil), .words("Waiting to download"), nil),
+            (.fetchingReplacement(0.414), .progress(percent: 41), nil),
             (.downloadFailed("No network."), .actionOnly, .retry),
             (.ready, .ready, nil),
         ])

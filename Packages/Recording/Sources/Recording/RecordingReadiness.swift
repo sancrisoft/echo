@@ -13,6 +13,13 @@
 //  never gates: the welcome screen's "Record without notes" is a transcript
 //  without a summary, and the notes follow once that model arrives.
 //
+//  One exception, approved by the product owner on 2026-12-02: a Mac that has
+//  transcribed meetings before may record while the model is fetched
+//  (`fetchingReplacement`). An update that changes the model deletes the old
+//  one at launch, and without this a user with a meeting starting would wait
+//  out a 630 MB download. What such a recording captures stays pending, and
+//  is transcribed the moment the model lands. A first install still waits.
+//
 //  Its own vocabulary rather than `ParakeetModelState`: the surfaces that read
 //  it sit above this package and below nothing that knows the model, and what
 //  they need is the reason in the artboard's terms, not the model's internals.
@@ -38,14 +45,34 @@ public enum RecordingReadiness: Equatable, Sendable {
     /// it again (`RecordingSession.retryTranscriptionModel()`).
     case downloadFailed(String)
 
+    /// Not on disk and being fetched — the fraction, or nil while the fetch
+    /// waits to start — on a Mac that has transcribed meetings before, so
+    /// recording may start anyway (the exception in the header). The models
+    /// panel draws it as the fetch it is; nothing else holds Record back.
+    case fetchingReplacement(Double?)
+
+    /// The model's files are on disk.
     public var isReady: Bool { self == .ready }
+
+    /// Whether a recording may start: the model is on disk, or it is being
+    /// fetched for a Mac that has transcribed before.
+    public var allowsRecording: Bool {
+        switch self {
+        case .ready, .fetchingReplacement: return true
+        case .waitingToDownload, .downloading, .downloadFailed: return false
+        }
+    }
 
     /// The fetch's whole percent while it runs, `nil` otherwise: from the one
     /// clamp, rounded down so it never claims 100 before the files are
     /// verified.
     public var downloadPercent: Int? {
-        guard case .downloading(let fraction) = self else { return nil }
-        return DownloadProgress(fraction: fraction).percent
+        switch self {
+        case .downloading(let fraction), .fetchingReplacement(let fraction?):
+            return DownloadProgress(fraction: fraction).percent
+        case .ready, .waitingToDownload, .downloadFailed, .fetchingReplacement(nil):
+            return nil
+        }
     }
 
     /// Why a recording cannot start, as every surface that offers one says it
@@ -60,7 +87,7 @@ public enum RecordingReadiness: Equatable, Sendable {
     public var waitingFor: String? {
         let state: String
         switch self {
-        case .ready: return nil
+        case .ready, .fetchingReplacement: return nil
         case .waitingToDownload: state = "Waiting to download"
         case .downloading:
             // Written the way the English interface writes it whatever the
@@ -71,12 +98,16 @@ public enum RecordingReadiness: Equatable, Sendable {
         return "Transcription · \(state)"
     }
 
-    /// The readiness the model's own state amounts to.
-    init(_ state: ParakeetModelState) {
+    /// The readiness the model's own state amounts to. `hasTranscribedBefore`
+    /// is whether this Mac's library holds a meeting a model transcribed —
+    /// what turns a fetch into a `fetchingReplacement`. A failed fetch gates
+    /// either way: nothing is on its way.
+    init(_ state: ParakeetModelState, hasTranscribedBefore: Bool = false) {
         switch state {
         case .ready: self = .ready
-        case .absent: self = .waitingToDownload
-        case .downloading(let fraction): self = .downloading(fraction)
+        case .absent: self = hasTranscribedBefore ? .fetchingReplacement(nil) : .waitingToDownload
+        case .downloading(let fraction):
+            self = hasTranscribedBefore ? .fetchingReplacement(fraction) : .downloading(fraction)
         case .failed(let reason): self = .downloadFailed(reason)
         }
     }

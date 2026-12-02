@@ -116,6 +116,13 @@ public final class RecordingSession {
     /// back.
     public private(set) var readiness: RecordingReadiness = .waitingToDownload
 
+    /// Whether this Mac's library held a meeting a model transcribed when the
+    /// launch began following the model: what lets a recording start while
+    /// the model is fetched (`RecordingReadiness.fetchingReplacement`). Read
+    /// once, from disk, by `prepareModels()`; until then it is false, which
+    /// only ever holds a start back.
+    @ObservationIgnored private var hasTranscribedBefore = false
+
     /// Where the summary model is, for the models panel and the welcome
     /// screen. It gates nothing: a recording waits for the transcription
     /// model only.
@@ -466,9 +473,16 @@ public final class RecordingSession {
         // disagree with what a pass would find. Before any permission prompt,
         // because a recording that cannot start has no business asking for
         // one. The product owner's decision of 2026-10-02, reversing v1's
-        // "recording never waits for a model" (see `RecordingReadiness`).
-        guard await transcriptionModel.readyModelDirectory() != nil else {
-            return .transcriptionModelNotReady(RecordingReadiness(await transcriptionModel.state))
+        // "recording never waits for a model", with its one exception of
+        // 2026-12-02: a Mac that has transcribed before records while the
+        // model is fetched, and the pass waits for it (see
+        // `RecordingReadiness`).
+        if await transcriptionModel.readyModelDirectory() == nil {
+            let readiness = RecordingReadiness(
+                await transcriptionModel.state, hasTranscribedBefore: hasTranscribedBefore)
+            guard case .fetchingReplacement = readiness else {
+                return .transcriptionModelNotReady(readiness)
+            }
         }
 
         // Both dialogs, sequentially, before anything else — and their
@@ -1529,6 +1543,15 @@ public final class RecordingSession {
     public func prepareModels() async {
         guard !modelsPrepared else { return }
         modelsPrepared = true
+        // Before the model is followed, so its first reading already knows
+        // whether this Mac may record while the model is fetched.
+        let store = library.store
+        hasTranscribedBefore = await store.listMetas().contains { meta in
+            switch meta.transcriptProvenance?.source {
+            case .finalPass, .liveFloor: return true
+            case .terminalFailure, nil: return false
+            }
+        }
         followTranscriptionModel()
         followSummaryModel()
         // The summary model's state is read from disk before the transcription
@@ -1605,8 +1628,11 @@ public final class RecordingSession {
     @ObservationIgnored private var summaryFollower: Task<Void, Never>?
 
     /// The fetch waits out a live capture, as it always has: it must not
-    /// compete with one. Recording waits for this model, so a capture is only
-    /// live here when the model was ready already and nothing is fetched.
+    /// compete with one. A capture is live here only when the model was ready
+    /// already, or when a Mac that has transcribed before started recording
+    /// while the model was still to be fetched — then the fetch starts when
+    /// the recording stops, and the meeting's pass waits for it. A fetch
+    /// already under way when a recording starts carries on.
     private func fetchTranscriptionModel() async {
         await transcriptionModel.initialize(deferWhile: { [weak self] in
             await self?.capturePhase.isRecording ?? false
@@ -1620,7 +1646,7 @@ public final class RecordingSession {
         readinessFollower = Task { [weak self] in
             for await state in await model.stateChanges() {
                 guard let self else { return }
-                self.readiness = RecordingReadiness(state)
+                self.readiness = RecordingReadiness(state, hasTranscribedBefore: self.hasTranscribedBefore)
                 // The one trigger that re-admits meetings parked for the
                 // model; harmless when none are.
                 if state == .ready { self.driver.noteTranscriptionModelReady() }

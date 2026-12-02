@@ -81,7 +81,7 @@ struct WelcomeSteps: Equatable {
 
     var modelsProgress: Progress {
         if transcription.isReady && summary.isReady { return .done }
-        if case .downloading = transcription { return .working }
+        if transcription.downloadPercent != nil { return .working }
         switch summary {
         case .downloading, .loading: return .working
         case .waitingToDownload, .paused, .incomplete, .ready, .failed: return .pending
@@ -90,9 +90,10 @@ struct WelcomeSteps: Equatable {
 
     var transcriptionSlot: ModelSlot {
         switch transcription {
-        case .downloading: return .downloading(percent: transcription.downloadPercent ?? 0)
+        case .downloading, .fetchingReplacement(.some): return .downloading(percent: transcription.downloadPercent ?? 0)
         case .ready: return .onDisk(size: OnDeviceModel.transcription.size)
-        case .waitingToDownload, .downloadFailed: return .panel(.transcription(transcription))
+        case .waitingToDownload, .downloadFailed, .fetchingReplacement(nil):
+            return .panel(.transcription(transcription))
         }
     }
 
@@ -104,7 +105,10 @@ struct WelcomeSteps: Equatable {
         }
     }
 
-    var canRecordWithoutNotes: Bool { transcription.isReady }
+    /// Waits for the transcription model, as every Record does — including
+    /// its one exception: a Mac that has transcribed before may record while
+    /// the model is fetched (`RecordingReadiness.allowsRecording`).
+    var canRecordWithoutNotes: Bool { transcription.allowsRecording }
 }
 
 /// Whether the window opens on the welcome screen at launch: the first time
