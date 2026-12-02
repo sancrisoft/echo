@@ -15,7 +15,7 @@ import Transcription
 
 public struct OnDeviceModel: Equatable, Sendable {
 
-    /// The model's human name ("Parakeet v3 (0.6B)").
+    /// The model's human name ("Parakeet Ultra (0.6B)").
     public let name: String
 
     /// Its size on disk, a display string and never a progress input.

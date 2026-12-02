@@ -111,7 +111,7 @@ extension OutputRouteMonitor: OutputRouteWatching {}
 /// Decodes one meeting's retained audio into its final transcript.
 ///
 /// A seam for the same reason the capture sources are: the real pass loads a
-/// 480 MB Core ML model and decodes minutes of audio, and what Recording owns
+/// 630 MB Core ML model and decodes minutes of audio, and what Recording owns
 /// is not the decode but what surrounds it — the admission gate, the retry
 /// budget, the atomic replace and the audio's disposal. Those are what the
 /// tests are about.

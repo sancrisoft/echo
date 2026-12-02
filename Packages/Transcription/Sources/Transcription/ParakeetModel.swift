@@ -2,10 +2,21 @@
 //  ParakeetModel.swift
 //  Transcription
 //
-//  Owns the on-disk lifecycle of the ONE speech model Echo runs:
-//  `parakeet-tdt-0.6b-v3` (NVIDIA, CC-BY-4.0), served through FluidAudio's
-//  Core ML port. There is no live transcription — the single transcript is
-//  produced post-meeting by `TranscriptionPass`.
+//  Owns the on-disk lifecycle of the ONE speech model Echo runs: Parakeet
+//  Ultra (Moondream, CC-BY-4.0), a post-training of NVIDIA's
+//  `parakeet-tdt-0.6b-v3` with the same architecture, tokenizer and Core ML
+//  contract, served through FluidAudio's port. There is no live
+//  transcription — the single transcript is produced post-meeting by
+//  `TranscriptionPass`.
+//
+//  Why Ultra and not v3, which Echo ran until December 2026: measured on a
+//  62-minute Spanish meeting against hand-corrected references (the
+//  TranscriptBench spike, October and December 2026), v3 scored 70 % word
+//  accuracy over all speech, because it translates whole Spanish clauses into
+//  English once a long recording drifts; Ultra scored 92.6–93.3 % and wrote
+//  0.2 % English. Fluid Speech Pro, Nemotron Unified and Apple's
+//  SpeechTranscriber were measured beside it and all scored lower. Changing
+//  this model again needs a new measurement on the same meeting.
 //
 //  It gates recording, which v1 deliberately never did ("recording never
 //  waits for a model", discovery §7). The product owner reversed that on
@@ -19,11 +30,12 @@
 //  - Single data folder: every byte lands under the injected models root.
 //    FluidAudio does not use the directory it is handed as-is: `download(to:)`,
 //    `load(from:)` and `modelsExist(at:)` all discard its LAST component and
-//    append their own `Repo.folderName`. For v3 that name is
-//    `parakeet-tdt-0.6b-v3` — the Hugging Face repo slug with `-coreml`
-//    stripped by a `default` branch — so the files land in
-//    `…/Echo/Models/parakeet-tdt-0.6b-v3/`, which is where a v1 install
-//    already has them. Only the PARENT of `modelDirectory` is load-bearing;
+//    append their own `Repo.folderName`. For Ultra that name is
+//    `parakeet-ultra` — the Hugging Face repo slug with `-coreml` stripped
+//    by a `default` branch — so the files land in
+//    `…/Echo/Models/parakeet-ultra/`, beside where v3 used to live (its
+//    folder is retired at launch by `RetiredModelCleanup`, in the
+//    composition root). Only the PARENT of `modelDirectory` is load-bearing;
 //    its own last component is a placeholder that never exists on disk. One
 //    constant is still passed everywhere, so the offline check and the
 //    download can never disagree about where the files are.
@@ -34,7 +46,7 @@
 //    tempting simplification ("why hand it a folder that does not exist?")
 //    and it is silently wrong — there is no component to discard, so the
 //    parent becomes the data root and the bytes land in a sibling of
-//    `Models/`, re-downloading 480 MB on every launch while the real
+//    `Models/`, re-downloading 630 MB on every launch while the real
 //    snapshot sits untouched next door.
 //  - Offline-first: readiness is a pure disk check, and FluidAudio's
 //    `download` short-circuits on a complete cache — a launch with no network
@@ -79,26 +91,34 @@ public actor ParakeetModel {
 
     /// The checkpoint id persisted into a meeting's transcript provenance —
     /// an on-disk contract, never a display string.
-    public static let modelID = "parakeet-tdt-0.6b-v3"
-    /// Honest display strings for the models banner.
-    public static let modelDisplayName = "Parakeet v3 (0.6B)"
-    public static let modelDisplaySize = "~480 MB"
-    /// CC-BY-4.0 requires attribution wherever the model is named.
-    public static let attribution = "Parakeet TDT 0.6B v3 © NVIDIA, CC-BY-4.0"
+    /// Meetings transcribed before the switch keep `parakeet-tdt-0.6b-v3`.
+    public static let modelID = "parakeet-ultra"
+    /// Honest display strings for the models banner. The size is the Core ML
+    /// snapshot FluidAudio fetches (632 MB on Hugging Face, December 2026).
+    public static let modelDisplayName = "Parakeet Ultra (0.6B)"
+    public static let modelDisplaySize = "~630 MB"
+    /// CC-BY-4.0 requires attribution wherever the model is named: Moondream
+    /// for Ultra, and NVIDIA for the v3 checkpoint it was post-trained from.
+    /// Short enough that the models panel keeps it on one line beside the
+    /// purpose; the full lineage is in THIRD_PARTY_NOTICES.md.
+    public static let attribution = "Parakeet Ultra © Moondream and NVIDIA, CC-BY-4.0"
 
-    static let version: AsrModelVersion = .v3
+    static let version: AsrModelVersion = .ultra
+    /// Ultra ships one int8 encoder and no precision variants; FluidAudio
+    /// ignores this for it, and it is kept only because every call that
+    /// resolves the files takes one.
     static let encoderPrecision: ParakeetEncoderPrecision = .int8
 
-    /// The Hugging Face repo slug. Carried verbatim from v1 because FluidAudio
-    /// throws this component away (see the header) and only the parent it
-    /// leaves behind decides where the files go — changing the literal would
-    /// move nothing, and keeping it documents which checkpoint is meant.
-    static let repoSlug = "parakeet-tdt-0.6b-v3-coreml"
+    /// The Hugging Face repo slug. FluidAudio throws this component away (see
+    /// the header) and only the parent it leaves behind decides where the
+    /// files go — changing the literal would move nothing, and keeping it
+    /// documents which checkpoint is meant.
+    static let repoSlug = "parakeet-ultra-coreml"
 
     /// The directory FluidAudio's own resolution actually reads and writes,
     /// derived the way the library derives it. `modelDirectory` is what the
     /// library is handed; this is where the bytes end up, and the two differ.
-    static let resolvedFolderName = "parakeet-tdt-0.6b-v3"
+    static let resolvedFolderName = "parakeet-ultra"
 
     /// THE directory constant. Pass this — and only this — to `download`,
     /// `load` and `modelsExist`, so all three resolve to the same place.
@@ -109,7 +129,7 @@ public actor ParakeetModel {
     /// Where the model files actually live under `modelsRoot`. Not passed to
     /// FluidAudio — it is for callers that need to look, and for the test that
     /// pins the library's resolution so an upstream change to `folderName`
-    /// fails here instead of silently re-downloading 480 MB on every launch.
+    /// fails here instead of silently re-downloading 630 MB on every launch.
     public static func resolvedModelDirectory(in modelsRoot: URL) -> URL {
         modelsRoot.appending(path: resolvedFolderName, directoryHint: .isDirectory)
     }
@@ -128,7 +148,7 @@ public actor ParakeetModel {
     private var observers: [UUID: AsyncStream<ParakeetModelState>.Continuation] = [:]
 
     // Injectable seams (defaulted to the real disk / network), so the
-    // lifecycle is testable without a 480 MB download.
+    // lifecycle is testable without a 630 MB download.
     private let modelsPresent: @Sendable () -> Bool
     private let downloader: ParakeetModelDownloader
     private let deferPollInterval: Duration
@@ -277,9 +297,13 @@ public actor ParakeetModel {
     /// and the rest are cache hits, and each call restarts its own fraction
     /// part-way. Those restarts are correctly ignored (only strictly forward
     /// progress resets the clock), which means the heartbeat does not advance
-    /// during them at all. They are Core ML compiles measured in milliseconds;
-    /// if a future checkpoint ever made one exceed the stall timeout, a
-    /// finished download would report a stall.
+    /// during them at all. They are each model's first Core ML load, and the
+    /// encoder's is a Neural Engine compile: measured on an M4 Pro in December
+    /// 2026, 9.3 s for Ultra's encoder from a path Core ML had not seen (v3's
+    /// took 13.4 s), and 8.8 s from the last forward fraction to the end of a
+    /// cold download — against the 60 s stall timeout. A slower chip shrinks
+    /// that margin; if a checkpoint ever made the compile exceed the timeout,
+    /// a finished download would report a stall.
     static func liveDownload(
         to directory: URL,
         progress: @escaping @Sendable (Double) async -> Void
