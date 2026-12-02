@@ -245,7 +245,7 @@ and 2026-12-02 (the speech model).
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Base model:** [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)
   by NVIDIA, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- **Attribution:** Parakeet Ultra © Moondream and NVIDIA, CC-BY-4.0. This is
+- **Attribution:** Parakeet Ultra © Moondream and NVIDIA, CC BY 4.0. This is
   the line Echo shows wherever the app names the model; the two entries above
   are what it stands for.
 - **What Echo downloads:** [FluidInference/parakeet-ultra-coreml](https://huggingface.co/FluidInference/parakeet-ultra-coreml),
