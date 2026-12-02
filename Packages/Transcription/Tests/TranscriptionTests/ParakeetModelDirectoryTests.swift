@@ -6,16 +6,16 @@
 //
 //  FluidAudio does not use the directory it is handed. It discards that
 //  directory's LAST component and appends its own `Repo.folderName`, which
-//  for v3 is the Hugging Face slug with `-coreml` stripped by a `default`
-//  branch. So `Models/parakeet-tdt-0.6b-v3-coreml` resolves to
-//  `Models/parakeet-tdt-0.6b-v3`, the `-coreml` directory is never created,
-//  and only the PARENT of what we pass is load-bearing.
+//  for Ultra is the Hugging Face slug with `-coreml` stripped by a `default`
+//  branch. So `Models/parakeet-ultra-coreml` resolves to
+//  `Models/parakeet-ultra`, the `-coreml` directory is never created, and
+//  only the PARENT of what we pass is load-bearing.
 //
 //  Every expectation below is a LITERAL, deliberately. A test that re-derived
 //  the answer through `AsrModels` or `Repo.folderName` would follow an
 //  upstream rename in silence — and the failure it would be following is not
 //  loud: readiness would simply keep reporting false, so the app would
-//  re-download 480 MB on every launch while the real snapshot sat untouched
+//  re-download 630 MB on every launch while the real snapshot sat untouched
 //  in a sibling folder. This is the same technique, and the same reasoning,
 //  as the on-disk layout assertions in ModelDeliveryTests.
 //
@@ -30,14 +30,26 @@ import Transcription
 @Suite("Parakeet model directory resolution")
 struct ParakeetModelDirectoryTests {
 
-    /// v3 at int8, spelled out rather than asked for.
-    private static let requiredFiles = [
+    /// Ultra's single int8 build, spelled out rather than asked for.
+    private static let requiredBundles = [
         "Preprocessor.mlmodelc",
         "Encoder.mlmodelc",
         "Decoder.mlmodelc",
         "JointDecisionv3.mlmodelc",
-        "parakeet_vocab.json",
     ]
+    private static let requiredFiles = ["parakeet_vocab.json"]
+
+    /// The smallest compiled bundle FluidAudio counts as load-ready since
+    /// 0.18: a `coremldata.bin` and a whole `model.mil` (one that ends in the
+    /// brace closing its program). A bare directory, or one an interrupted
+    /// download left without its program, is not ready — Core ML segfaults
+    /// loading those instead of throwing.
+    private static func writeBundle(named name: String, in directory: URL) throws {
+        let bundle = directory.appending(path: name, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        try Data("coremldata".utf8).write(to: bundle.appending(path: "coremldata.bin"))
+        try Data("program(1.0)\n{\n}\n".utf8).write(to: bundle.appending(path: "model.mil"))
+    }
 
     @Test func theDirectoryHandedToTheLibraryKeepsTheRepoSlug() throws {
         let temporary = try TemporaryDirectory()
@@ -46,7 +58,7 @@ struct ParakeetModelDirectoryTests {
 
         #expect(
             ParakeetModel.modelDirectory(in: root).lastPathComponent
-                == "parakeet-tdt-0.6b-v3-coreml"
+                == "parakeet-ultra-coreml"
         )
     }
 
@@ -55,10 +67,10 @@ struct ParakeetModelDirectoryTests {
         defer { temporary.remove() }
         let root = temporary.url
 
-        #expect(ParakeetModel.resolvedModelDirectory(in: root).lastPathComponent == "parakeet-tdt-0.6b-v3")
+        #expect(ParakeetModel.resolvedModelDirectory(in: root).lastPathComponent == "parakeet-ultra")
         #expect(
             ParakeetModel.resolvedModelDirectory(in: root).path
-                == root.appending(path: "parakeet-tdt-0.6b-v3").path
+                == root.appending(path: "parakeet-ultra").path
         )
     }
 
@@ -86,8 +98,11 @@ struct ParakeetModelDirectoryTests {
         defer { temporary.remove() }
         let root = temporary.url
 
-        let resolved = root.appending(path: "parakeet-tdt-0.6b-v3", directoryHint: .isDirectory)
+        let resolved = root.appending(path: "parakeet-ultra", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: resolved, withIntermediateDirectories: true)
+        for name in Self.requiredBundles {
+            try Self.writeBundle(named: name, in: resolved)
+        }
         for name in Self.requiredFiles {
             try Data().write(to: resolved.appending(path: name))
         }
@@ -95,9 +110,64 @@ struct ParakeetModelDirectoryTests {
         #expect(
             AsrModels.modelsExist(
                 at: ParakeetModel.modelDirectory(in: root),
-                version: .v3,
+                version: .ultra,
                 encoderPrecision: .int8
             )
+        )
+    }
+
+    /// The v3 files a v1 install, or Echo before December 2026, left behind
+    /// are not Ultra: readiness must not answer from them, or recording would
+    /// start against a model the pass then fails to load.
+    @Test func theRetiredV3FolderIsNotReadiness() throws {
+        let temporary = try TemporaryDirectory()
+        defer { temporary.remove() }
+        let root = temporary.url
+
+        let retired = root.appending(path: "parakeet-tdt-0.6b-v3", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: retired, withIntermediateDirectories: true)
+        for name in Self.requiredBundles {
+            try Self.writeBundle(named: name, in: retired)
+        }
+        for name in Self.requiredFiles {
+            try Data().write(to: retired.appending(path: name))
+        }
+
+        #expect(
+            AsrModels.modelsExist(
+                at: ParakeetModel.modelDirectory(in: root),
+                version: .ultra,
+                encoderPrecision: .int8
+            ) == false
+        )
+    }
+
+    /// A bundle an interrupted download cut short — its directory there, its
+    /// program not — is not ready either.
+    @Test func aBundleWithoutItsProgramIsNotReady() throws {
+        let temporary = try TemporaryDirectory()
+        defer { temporary.remove() }
+        let root = temporary.url
+
+        let resolved = root.appending(path: "parakeet-ultra", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: resolved, withIntermediateDirectories: true)
+        let cutName = "JointDecisionv3.mlmodelc"
+        for name in Self.requiredBundles where name != cutName {
+            try Self.writeBundle(named: name, in: resolved)
+        }
+        let cut = resolved.appending(path: cutName, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: cut, withIntermediateDirectories: true)
+        try Data("coremldata".utf8).write(to: cut.appending(path: "coremldata.bin"))
+        for name in Self.requiredFiles {
+            try Data().write(to: resolved.appending(path: name))
+        }
+
+        #expect(
+            AsrModels.modelsExist(
+                at: ParakeetModel.modelDirectory(in: root),
+                version: .ultra,
+                encoderPrecision: .int8
+            ) == false
         )
     }
 
@@ -111,7 +181,7 @@ struct ParakeetModelDirectoryTests {
         #expect(
             AsrModels.modelsExist(
                 at: ParakeetModel.modelDirectory(in: root),
-                version: .v3,
+                version: .ultra,
                 encoderPrecision: .int8
             ) == false
         )

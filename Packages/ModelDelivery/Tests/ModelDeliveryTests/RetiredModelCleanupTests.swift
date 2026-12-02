@@ -34,6 +34,12 @@ struct RetiredModelCleanupTests {
     /// identity of its own, so the id lives with the test that needs it.
     private static let currentSummaryID = "mlx-community/Qwen3.5-4B-OptiQ-4bit"
 
+    /// The current speech model's folder, flat under the models root in
+    /// FluidAudio's own naming, and the v3 folder it replaced. Literals for
+    /// the same reason as above.
+    private static let currentSpeechFolder = "parakeet-ultra"
+    private static let retiredSpeechFolder = "parakeet-tdt-0.6b-v3"
+
     // MARK: - Fixtures
 
     /// One test's throwaway on-disk world, built inside a `TemporaryDirectory`.
@@ -191,7 +197,7 @@ struct RetiredModelCleanupTests {
         // The transcription model, which uses a FLAT repo folder under the
         // models root rather than the models/<org>/<repo> layout — it must
         // survive every cleanup untouched.
-        let parakeet = world.modelsRoot.appending(path: "parakeet-tdt-0.6b-v3-coreml", directoryHint: .isDirectory)
+        let parakeet = world.modelsRoot.appending(path: Self.currentSpeechFolder, directoryHint: .isDirectory)
         try write("parakeet weights", at: parakeet.appending(path: "Encoder.mlmodelc/model.mil"))
         let embeddings = repoDirectory(for: "mlx-community/embeddinggemma-300m-bf16", under: world.modelsRoot)
         try write("embedding weights", at: embeddings.appending(path: "model.safetensors"))
@@ -243,7 +249,7 @@ struct RetiredModelCleanupTests {
         let world = try TempWorld(container: temp.url)
         let retired = repoDirectory(for: Self.retiredID, under: world.modelsRoot)
         try populateRetiredRepo(at: retired)
-        let parakeet = world.modelsRoot.appending(path: "parakeet-tdt-0.6b-v3-coreml", directoryHint: .isDirectory)
+        let parakeet = world.modelsRoot.appending(path: Self.currentSpeechFolder, directoryHint: .isDirectory)
         try write("parakeet weights", at: parakeet.appending(path: "Encoder.mlmodelc/model.mil"))
         let beforeParakeet = try fingerprint(of: parakeet)
         let beforeRetired = try fingerprint(of: retired)
@@ -371,7 +377,31 @@ struct RetiredModelCleanupTests {
         #expect(second.removeCount == 0)
     }
 
-    // MARK: - Behavior 8: layout parity across the Hub client swap
+    // MARK: - Behavior 8: the production lists retire v3 and keep Ultra
+
+    @Test("the production lists delete the v3 speech folder whole and leave Ultra's untouched")
+    func productionListsRetireV3AndKeepUltra() throws {
+        let temp = try TemporaryDirectory(prefix: "RetiredModelCleanupTests")
+        defer { temp.remove() }
+        let world = try TempWorld(container: temp.url)
+        // Both speech folders as an upgraded Mac holds them: v3 from before
+        // December 2026 (or from v1, which shares the folder), Ultra fetched
+        // beside it. Neither is in the Hub's models/<org>/<repo> layout.
+        let retired = world.modelsRoot.appending(path: Self.retiredSpeechFolder, directoryHint: .isDirectory)
+        try write("v3 weights", at: retired.appending(path: "Encoder.mlmodelc/weights/weight.bin"))
+        try write("{}", at: retired.appending(path: "parakeet_vocab.json"))
+        let current = world.modelsRoot.appending(path: Self.currentSpeechFolder, directoryHint: .isDirectory)
+        try write("ultra weights", at: current.appending(path: "Encoder.mlmodelc/weights/weight.bin"))
+        try write("{}", at: current.appending(path: "parakeet_vocab.json"))
+        let beforeCurrent = try fingerprint(of: current)
+
+        RetiredModelCleanup.run(modelsRoot: world.modelsRoot)
+
+        #expect(!FileManager.default.fileExists(atPath: retired.path))
+        #expect(try fingerprint(of: current) == beforeCurrent)
+    }
+
+    // MARK: - Behavior 9: layout parity across the Hub client swap
 
     /// The guarantee that made retiring the vendored Hub client a
     /// zero-migration swap: swift-transformers' `HubApi` computes the SAME

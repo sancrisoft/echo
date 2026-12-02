@@ -49,12 +49,19 @@ public enum RetiredModelCleanup {
         "openai/whisper-large-v3",
     ]
 
-    /// Retired files that live directly under the models root rather than in a
-    /// repo directory (same rules: named, idempotent, non-fatal).
+    /// Retired entries that live directly under the models root rather than in
+    /// a Hugging Face repo directory: loose files, and folders a library laid
+    /// out by its own naming (same rules: named, idempotent, non-fatal).
     public static let retiredFileNames = [
         // The final pass's RAM-tiered snapshot manifest — the tier and the
         // model it vouched for both died with Whisper.
-        "final-pass-model-manifest.json"
+        "final-pass-model-manifest.json",
+        // Retired by the move to Parakeet Ultra (December 2026): Parakeet TDT
+        // 0.6B v3, ~480 MB, in the flat folder FluidAudio names after the
+        // repo. Ultra lives beside it in `parakeet-ultra`, which is not named
+        // here. A v1 install shares this folder, so going back to v1 means
+        // downloading v3 again.
+        "parakeet-tdt-0.6b-v3",
     ]
 
     /// Deletes every retired repo's directory and every retired loose file
@@ -75,7 +82,7 @@ public enum RetiredModelCleanup {
             guard FileManager.default.fileExists(atPath: url.path) else { continue }
             do {
                 try remove(url)
-                log.info("Deleted retired model file \(fileName, privacy: .public)")
+                log.info("Deleted retired model entry \(fileName, privacy: .public)")
             } catch {
                 ErrorTrace.record(
                     "Retired model cleanup failed",

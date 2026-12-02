@@ -68,7 +68,7 @@ import SwiftUI
                             .foregroundStyle(EchoColor.accent)
                         Text("micro label").font(EchoFont.micro)
                     }
-                    Text("00:12:41 · 5,512 words · ⌘K · parakeet-tdt-0.6b-v3")
+                    Text("00:12:41 · 5,512 words · ⌘K · parakeet-ultra")
                         .font(EchoFont.mono(11.5))
                     Text("00:12:41").font(EchoFont.mono(19, weight: .medium))
                 }

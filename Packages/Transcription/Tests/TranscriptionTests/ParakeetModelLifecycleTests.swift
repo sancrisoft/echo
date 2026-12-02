@@ -6,7 +6,7 @@
 //  fetches, that what it reports can be followed from outside the actor, and
 //  that a failed fetch can be run again — recording waits on this model since
 //  the product owner's decision of 2026-10-02, so a failure that held until a
-//  relaunch would hold recording with it. No network, no 480 MB.
+//  relaunch would hold recording with it. No network, no 630 MB.
 //
 
 import EchoCoreTestSupport

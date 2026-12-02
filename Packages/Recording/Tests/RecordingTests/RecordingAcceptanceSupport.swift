@@ -71,7 +71,7 @@ enum RecordingAcceptanceSupport {
 
     /// The real on-disk model, rooted at the shared data folder's `Models`
     /// subtree. Purely a disk check: a missing model set makes the pass throw
-    /// `modelUnavailable` rather than fetch 480 MB.
+    /// `modelUnavailable` rather than fetch 630 MB.
     static let model = ParakeetModel(modelsRoot: DataRoot.standard.models)
 
     // MARK: - Reading

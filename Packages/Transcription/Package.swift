@@ -2,7 +2,7 @@
 
 import PackageDescription
 
-// Transcription owns speech-to-text: the Parakeet model's identity and
+// Transcription owns speech-to-text: the Parakeet Ultra model's identity and
 // readiness, the post-stop batch pass over retained audio, and the layer that
 // turns the model's raw token rows into a transcript a person can read —
 // segment shaping, cross-channel echo dedup and chunking.
@@ -19,10 +19,15 @@ let package = Package(
     dependencies: [
         .package(path: "../EchoCore"),
         .package(path: "../ModelDelivery"),
-        // Parakeet TDT 0.6B v3 through its Core ML port: the model files, the
-        // batch decode and its own transport. Pinned to the version this
-        // pass's segment shaping and decoder settings were measured against.
-        .package(url: "https://github.com/FluidInference/FluidAudio", exact: "0.15.5"),
+        // Parakeet Ultra through its Core ML port: the model files, the batch
+        // decode and its own transport. Pinned to the version the model was
+        // measured on (0.18.5, which also repairs v3-family long-form decoding),
+        // so an upgrade is a new measurement, never a drive-by.
+        //
+        // No traits: speech recognition only. The defaults would also link
+        // FluidAudio's text-to-speech, its diarizer and a 94 MB prebuilt
+        // text-normalization engine, none of which Echo runs.
+        .package(url: "https://github.com/FluidInference/FluidAudio", exact: "0.18.5", traits: []),
     ],
     targets: [
         .target(

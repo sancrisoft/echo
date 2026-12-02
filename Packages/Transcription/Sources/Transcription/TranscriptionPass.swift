@@ -3,20 +3,22 @@
 //  Transcription
 //
 //  THE transcription pass. After a meeting stops, the retained per-channel
-//  audio is decoded once, end to end, on `parakeet-tdt-0.6b-v3` through
-//  FluidAudio. There is no live transcript to improve on and no "floor" to
-//  fall back to — this pass is where a meeting's words come from.
+//  audio is decoded once, end to end, on Parakeet Ultra (see `ParakeetModel`)
+//  through FluidAudio. There is no live transcript to improve on and no
+//  "floor" to fall back to — this pass is where a meeting's words come from.
 //
 //  Deliberately thin, and that is the point. Whisper's pass needed per-window
 //  language detection, A/B dual decodes, prompt chaining, rejection
 //  thresholds, energy evidence gates, run collapse and tail pads — every one
 //  of them a defense against a pathology of that model, and two of them
 //  (the A/B verdict, the evidence gate) measured on 2026-08-06 to be
-//  translating Spanish into English and erasing real speech. Parakeet v3 has
-//  none of those failure modes, so this pass has none of those defenses:
-//  read → transcribe → map timings to segments → dedup. Nothing else belongs
-//  here; if quality disappoints, the model choice is what changes, never a
-//  compensating heuristic bolted on below.
+//  translating Spanish into English and erasing real speech. The Parakeet
+//  family has none of those failure modes, so this pass has none of those
+//  defenses: read → transcribe → map timings to segments → dedup. Nothing
+//  else belongs here; if quality disappoints, the model choice is what
+//  changes, never a compensating heuristic bolted on below — which is how v3,
+//  once measured translating long Spanish meetings into English, was
+//  replaced by Ultra rather than patched.
 //
 //  Long audio is FluidAudio's problem, not ours: `AsrManager.transcribe`
 //  chunks internally at ~15 s frame-aligned windows with overlap and merges
@@ -123,7 +125,9 @@ public enum TranscriptionPass {
         // `melChunkContext: false` is FluidAudio's own instruction for v3
         // multilingual long-form batch transcription (the 80 ms mel prepend
         // makes the SOS-primed decoder drift back to its English-biased prior
-        // — exactly the Spanish-meetings case).
+        // — exactly the Spanish-meetings case). Ultra is a v3 post-training
+        // with the same decoder, and both settings below are the ones it was
+        // measured with when it replaced v3.
         //
         // `dualDecodeArbitration` is the other half of that same case. Left
         // off, the batch path chunks one way and merges the pieces; where the
