@@ -234,20 +234,29 @@ Echo downloads two models from Hugging Face at first launch, into
 `~/Library/Application Support/Echo/Models`. They are not in the release zip
 and Echo never redistributes them; they are listed here because Echo runs
 them and because CC BY 4.0 asks for attribution wherever the model is named.
-Licenses are as published on Hugging Face on 2026-09-04.
+Licenses are as published on Hugging Face on 2026-09-04 (the summary model)
+and 2026-12-02 (the speech model).
 
-### Parakeet TDT 0.6B v3
+### Parakeet Ultra
 
-- **Original model:** [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)
+- **Model:** [moondream/parakeet-ultra](https://huggingface.co/moondream/parakeet-ultra)
+  by Moondream, a full-precision post-training of NVIDIA's Parakeet TDT 0.6B
+  v3 with the same architecture and tokenizer, licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Base model:** [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)
   by NVIDIA, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-  Attribution: Parakeet TDT 0.6B v3 © NVIDIA, CC-BY-4.0. This is the line
-  Echo shows wherever the app names the model.
-- **What Echo downloads:** [FluidInference/parakeet-tdt-0.6b-v3-coreml](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml),
-  FluidInference's Core ML conversion of that model (Echo uses the int8
-  encoder). Its Hugging Face metadata declares `license: cc-by-4.0` with
-  `base_model: nvidia/parakeet-tdt-0.6b-v3`; the model card's License section
-  says "Apache 2.0. See the FluidAudio repository". Both are recorded here as
-  published. NVIDIA's attribution applies either way.
+- **Attribution:** Parakeet Ultra © Moondream and NVIDIA, CC-BY-4.0. This is
+  the line Echo shows wherever the app names the model; the two entries above
+  are what it stands for.
+- **What Echo downloads:** [FluidInference/parakeet-ultra-coreml](https://huggingface.co/FluidInference/parakeet-ultra-coreml),
+  FluidInference's Core ML conversion of Parakeet Ultra: an int8 encoder,
+  decoder and joint re-exported from the Ultra checkpoint, and v3's
+  preprocessor and vocabulary. Its Hugging Face metadata declares
+  `license: cc-by-4.0` with `base_model: moondream/parakeet-ultra`.
+
+Echo before December 2026 downloaded Parakeet TDT 0.6B v3 itself, from
+[FluidInference/parakeet-tdt-0.6b-v3-coreml](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml);
+it now deletes that folder at launch.
 
 ### Qwen3.5 4B (OptiQ 4-bit)
 
@@ -397,7 +406,7 @@ The XKCP sources inside swift-crypto state: "To the extent possible under law,
 the implementer has waived all copyright and related or neighboring rights to
 the source code in this file." <http://creativecommons.org/publicdomain/zero/1.0/>
 
-### CC BY 4.0 (Parakeet)
+### CC BY 4.0 (Parakeet Ultra and Parakeet TDT 0.6B v3)
 
 <https://creativecommons.org/licenses/by/4.0/legalcode>
 
