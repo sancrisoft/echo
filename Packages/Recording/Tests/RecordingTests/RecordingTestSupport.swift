@@ -625,6 +625,9 @@ final class ScriptedPass: Sendable {
         /// the real pass's behaviour, so a test can start a recording
         /// mid-pass and see a deferral rather than a failure.
         case yieldingIfAsked([TranscriptSegment])
+        /// What the real pass throws when the transcription model is not on
+        /// disk.
+        case modelUnavailable
     }
 
     private struct State {
@@ -700,6 +703,8 @@ final class ScriptedPass: Sendable {
             throw ScriptedCaptureFailure(reason: "the scripted pass failed")
         case .preempted:
             throw TranscriptionError.preempted
+        case .modelUnavailable:
+            throw TranscriptionError.modelUnavailable
         case .yieldingIfAsked(let segments):
             onProgress(0.5)
             if shouldYield() { throw TranscriptionError.preempted }
@@ -875,7 +880,7 @@ func makeDriver(
 
 /// Runs a `ScriptedPass` as one of the driver's passes, mapping its outcome
 /// exactly the way `RecordingSession.runPass` does: a `preempted` throw is a
-/// deferral, anything else a failure. Lets a driver test drive the real yield
+/// deferral, a missing model is its own result, anything else a failure. Lets a driver test drive the real yield
 /// signal instead of being told what the pass decided.
 func passResult(
     from pass: ScriptedPass, shouldYield: @escaping @Sendable () -> Bool
@@ -886,6 +891,8 @@ func passResult(
         return .replaced(segments)
     } catch TranscriptionError.preempted {
         return .preempted
+    } catch TranscriptionError.modelUnavailable {
+        return .modelUnavailable
     } catch {
         return .failed
     }

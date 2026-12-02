@@ -306,6 +306,88 @@ struct FinalizationMachineTests {
             machine.handle(.passRequested(older))
                 == [.startPass(meetingID: older, attempt: 1)])
     }
+
+    // MARK: - A pass with no model on disk
+
+    /// A machine whose launch resume is decoding `meeting`, with `older`
+    /// queued behind it, before the transcription model is ready.
+    private func machineResumingTwoMeetings() -> FinalizationMachine {
+        var machine = FinalizationMachine()
+        #expect(machine.handle(.passRequested(meeting)) == [.startPass(meetingID: meeting, attempt: 1)])
+        #expect(machine.handle(.passRequested(older)) == [])
+        return machine
+    }
+
+    @Test func aMissingModelParksTheMeetingWithoutAnAttempt() {
+        var machine = machineResumingTwoMeetings()
+
+        // Parked, not failed: no convergence, and the next meeting runs —
+        // only to park behind it, because the model is missing for it too.
+        #expect(machine.handle(.passConcluded(.modelUnavailable)) == [.startPass(meetingID: older, attempt: 1)])
+        #expect(machine.handle(.passConcluded(.modelUnavailable)) == [])
+        #expect(machine.awaitingModel == [meeting, older])
+        #expect(machine.terminalMeetingIDs.isEmpty)
+        // Not busy: a model fetch that deferred on parked work would wait
+        // for itself.
+        #expect(!machine.isBusy)
+        // Asking again changes nothing while the model is missing.
+        #expect(machine.handle(.passRequested(meeting)) == [])
+        #expect(machine.awaitingModel == [meeting, older])
+    }
+
+    @Test func theModelArrivingReadmitsParkedMeetingsInTheirOrderWithFreshAttempts() {
+        var machine = machineResumingTwoMeetings()
+        _ = machine.handle(.passConcluded(.modelUnavailable))
+        _ = machine.handle(.passConcluded(.modelUnavailable))
+
+        #expect(machine.handle(.transcriptionModelReady) == [.startPass(meetingID: meeting, attempt: 1)])
+        #expect(machine.awaitingModel.isEmpty)
+        #expect(machine.queue == [older])
+        #expect(machine.handle(.passConcluded(.success)) == [.startPass(meetingID: older, attempt: 1)])
+        #expect(machine.handle(.passConcluded(.success)) == [])
+        #expect(!machine.isBusy)
+    }
+
+    @Test func aModelGoneAfterItWasReadyIsAFailureAndStaysBounded() {
+        var machine = FinalizationMachine()
+        _ = machine.handle(.transcriptionModelReady)
+        _ = machine.handle(.passRequested(meeting))
+
+        // Deleted from under a running app: counted like any failure, so it
+        // converges instead of parking and re-running forever.
+        #expect(
+            machine.handle(.passConcluded(.modelUnavailable)) == [.startPass(meetingID: meeting, attempt: 2)])
+        #expect(machine.handle(.passConcluded(.modelUnavailable)) == [.converge(meetingID: meeting)])
+        #expect(machine.awaitingModel.isEmpty)
+        #expect(machine.terminalMeetingIDs == [meeting])
+    }
+
+    @Test func aParkedMeetingIsTheUsersToAskForAgain() {
+        var machine = machineResumingTwoMeetings()
+        _ = machine.handle(.passConcluded(.modelUnavailable))  // meeting parks, older starts
+        _ = machine.handle(.passConcluded(.success))
+
+        // Retry or Re-transcribe: back on the queue at the user's pace; with
+        // the model still missing it simply parks again.
+        #expect(machine.handle(.manualRetryRequested(meeting)) == [.startPass(meetingID: meeting, attempt: 1)])
+        #expect(machine.awaitingModel.isEmpty)
+        #expect(machine.handle(.passConcluded(.modelUnavailable)) == [])
+        #expect(machine.awaitingModel == [meeting])
+    }
+
+    @Test func parkedPassesStillWaitForARecordingToEnd() {
+        var machine = machineResumingTwoMeetings()
+        _ = machine.handle(.passConcluded(.modelUnavailable))
+        _ = machine.handle(.recordingStarted)
+        _ = machine.handle(.passConcluded(.preempted))  // older yields to the recording
+
+        // The model lands mid-recording: re-admitted, but nothing decodes
+        // until the recording stops.
+        #expect(machine.handle(.transcriptionModelReady) == [])
+        #expect(machine.queue == [meeting, older])
+        #expect(machine.handle(.recordingStopped) == [])  // the new meeting's pipeline owns the gate
+        #expect(machine.handle(.pipelineFinished) == [.startPass(meetingID: meeting, attempt: 1)])
+    }
 }
 
 // MARK: - The preemption signal

@@ -1393,6 +1393,13 @@ public final class RecordingSession {
             // A deferral, not a failure: the audio is untouched and the
             // meeting stays pending.
             return .preempted
+        } catch TranscriptionError.modelUnavailable {
+            // Expected while the model is fetched, so not traced as an error:
+            // the machine parks the meeting until the model is ready, or
+            // counts it as a failure if the model was ready and is gone.
+            Self.log.notice(
+                "No transcription model on disk for \(meetingID.uuidString, privacy: .public)")
+            return .modelUnavailable
         } catch {
             ErrorTrace.record(
                 "Transcription pass failed — the retained audio is kept", error: error,
@@ -1614,6 +1621,9 @@ public final class RecordingSession {
             for await state in await model.stateChanges() {
                 guard let self else { return }
                 self.readiness = RecordingReadiness(state)
+                // The one trigger that re-admits meetings parked for the
+                // model; harmless when none are.
+                if state == .ready { self.driver.noteTranscriptionModelReady() }
             }
         }
     }

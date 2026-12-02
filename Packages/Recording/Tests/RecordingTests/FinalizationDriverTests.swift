@@ -416,4 +416,38 @@ struct FinalizationDriverTests {
             ran.entries == [meeting.uuidString]
         }
     }
+
+    // MARK: - A pass with no model on disk
+
+    @Test func aStopPassWithNoModelClosesItsPipelineAndRunsOnceTheModelLands() async {
+        let meeting = UUID()
+        let final = segments()
+        let runner = ScriptedRunner([.modelUnavailable, .replaced(final)])
+        let concluded = OrderLog()
+        let driver = makeDriver(
+            runPass: { id, _, _ in runner.run(id) },
+            onBackgroundPassConcluded: { id, result in
+                if case .replaced = result { concluded.append(id.uuidString) }
+            }
+        )
+        enterStopPipeline(driver)
+
+        // Deferred, not failed: the pipeline must not stay open for the
+        // minutes a model download can take.
+        driver.requestStopPass(meeting)
+        #expect(await driver.awaitStopOutcome(for: meeting) == .deferred)
+        #expect(driver.terminalFailureIDs.isEmpty)
+        #expect(!driver.isBusy)
+        driver.notePostStopWorkFinished()
+        await settle()
+        #expect(runner.calledMeetingIDs == [meeting])
+
+        // The model lands: the parked pass runs as a background one, whose
+        // summary is the backfill's job.
+        driver.noteTranscriptionModelReady()
+        await waitUntil("the parked pass to conclude in the background") { !concluded.isEmpty }
+        #expect(concluded.entries == [meeting.uuidString])
+        #expect(runner.calledMeetingIDs == [meeting, meeting])
+        #expect(!driver.isBusy)
+    }
 }
