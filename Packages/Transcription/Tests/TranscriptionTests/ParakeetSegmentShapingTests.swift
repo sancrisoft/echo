@@ -344,3 +344,16 @@ struct EnergyEnvelopeSilenceTests {
         #expect(envelope.silenceStarts(minimum: 0.3).isEmpty)
     }
 }
+
+@Suite("TranscriptionPass channel floor")
+struct TranscriptionPassChannelFloorTests {
+
+    /// A channel shorter than this is skipped as no speech instead of being
+    /// handed to FluidAudio, which throws for it and used to take the other
+    /// channel's transcript down with it. A literal, so a change in the
+    /// library's floor shows up here rather than as a pass that aborts.
+    @Test func theFloorIsTheLibrarysThreeTenthsOfASecond() {
+        #expect(TranscriptionPass.minimumChannelSamples == 4_800)
+        #expect(Double(TranscriptionPass.minimumChannelSamples) / TranscriptionPass.sampleRate == 0.3)
+    }
+}

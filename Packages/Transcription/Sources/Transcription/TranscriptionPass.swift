@@ -46,6 +46,11 @@ public enum TranscriptionPass {
     /// it has to stay equal to `Audio`'s canonical format.
     public static let sampleRate: Double = 16_000
 
+    /// The shortest channel the model will decode: FluidAudio's own floor
+    /// (0.3 s at 16 kHz in 0.18.5), asked of the library so the two can never
+    /// disagree. Anything shorter is transcribed as no speech.
+    public static let minimumChannelSamples = ASRConstants.minimumRequiredSamples(forSampleRate: Int(sampleRate))
+
     // MARK: Segment shaping
 
     /// Split the token stream at any inter-token silence longer than this. The
@@ -317,7 +322,21 @@ public enum TranscriptionPass {
         onChannelFraction: @escaping @Sendable (Double) -> Void,
         onEvent: (@Sendable (PassEvent) -> Void)?
     ) async throws -> [TranscriptSegment] {
-        guard !samples.isEmpty else { return [] }
+        // A channel too short for the model to read has no words to give, the
+        // same as an empty one. FluidAudio throws for it rather than returning
+        // nothing, and that throw used to abort the whole pass and discard the
+        // other channel's transcript with it — an hour of the meeting lost to
+        // a microphone that dropped out a moment after Record.
+        guard samples.count >= minimumChannelSamples else {
+            if !samples.isEmpty {
+                log.notice(
+                    """
+                    \(channel.rawValue, privacy: .public) channel skipped: \
+                    \(samples.count, privacy: .public) samples, under the model's minimum
+                    """)
+            }
+            return []
+        }
 
         let clock = ContinuousClock()
         let started = clock.now
