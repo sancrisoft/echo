@@ -5,8 +5,6 @@ on:
   push:
     branches:
       - main
-      - v2
-      - "v2/**"
   # Both toolchains on any branch, by hand: for a layer in the middle of a
   # stack that is about to be merged on its own, which no pull request run
   # covers (see the scope job).
@@ -16,8 +14,8 @@ permissions:
   contents: read
 
 # A new push to a pull request supersedes the run in flight, so only the latest
-# commit is built. Pushes to main and v2 are never cancelled: every merge commit
-# keeps its own result.
+# commit is built. Pushes to main are never cancelled: every merge commit keeps
+# its own result.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -43,11 +41,11 @@ jobs:
       # versions disagree on test code). 26.6 is the floor the README promises
       # and what releases are built with. Development happens on 27, so a pull
       # request builds on 26.6 alone, the toolchain its author's Mac does not
-      # check. Pushes to main and v2, and a manual run, build on both. The 27
-      # runner image is a public preview.
+      # check. Pushes to main, and a manual run, build on both. The 27 runner
+      # image is a public preview.
       #
       # In a stack, only the top pull request builds. Its head contains every
-      # layer below it, the stack merges as a whole, and the push to v2 after
+      # layer below it, the stack merges as a whole, and the push to main after
       # the merge builds the result on both toolchains. A pull request from a
       # fork always builds: its branch name means nothing in this repository.
       #

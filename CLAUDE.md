@@ -272,7 +272,7 @@ A pull request builds on Xcode 26.6 only (the "Build and test" check, and what
 releases use), and in a stack only the top pull request builds: the others are
 covered by its run, which their Scope job names. A pull request also builds every
 package through one shared scratch path (`make test-packages-shared`), so each
-dependency compiles once, without debug info. Pushes to `main` and `v2`, and a manual run
+dependency compiles once, without debug info. Pushes to `main`, and a manual run
 (`workflow_dispatch`), build on both 26.6 and 27.0, each package on its own with
 `swift test`: only that proves every `Package.swift` declares what it imports.
 
